@@ -6,10 +6,16 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "postinstall": "node scripts/copy-selfie-assets.mjs"
   },
   "dependencies": {
     "@imgly/background-removal": "^1.7.0",
+    "@mediapipe/selfie_segmentation": "~0.1.0",
+    "@tensorflow-models/body-segmentation": "^1.0.2",
+    "@tensorflow/tfjs-backend-webgl": "^4.22.0",
+    "@tensorflow/tfjs-converter": "^4.22.0",
+    "@tensorflow/tfjs-core": "^4.22.0",
     "onnxruntime-web": "1.21.0"
   },
   "devDependencies": {

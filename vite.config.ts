@@ -6,6 +6,21 @@ const isolationHeaders = {
 } as const;
 
 export default defineConfig({
+  build: {
+    rollupOptions: {
+      input: {
+        main: "index.html",
+        grayscale: "grayscale.html",
+      },
+    },
+  },
+  optimizeDeps: {
+    include: [
+      "@tensorflow/tfjs-core",
+      "@tensorflow/tfjs-backend-webgl",
+      "@tensorflow-models/body-segmentation",
+    ],
+  },
   server: {
     headers: isolationHeaders,
   },

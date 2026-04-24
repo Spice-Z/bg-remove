@@ -19,6 +19,35 @@ body {
   padding: 2rem 1.25rem;
 }
 
+.site-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin-bottom: 1.5rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid #30363d;
+  font-size: 0.9rem;
+}
+
+.site-nav a {
+  color: #58a6ff;
+  text-decoration: none;
+}
+
+.site-nav a:hover {
+  text-decoration: underline;
+}
+
+.site-nav a.active {
+  color: #e6edf3;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.hidden {
+  display: none !important;
+}
+
 h1 {
   font-size: 1.5rem;
   font-weight: 600;
@@ -37,6 +66,61 @@ h1 {
   border-radius: 8px;
   padding: 1.25rem;
   margin-bottom: 1.25rem;
+}
+
+.options {
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  padding: 0.75rem 1rem 1rem;
+  margin: 0 0 1rem;
+}
+
+.options legend {
+  padding: 0 0.35rem;
+  font-size: 0.85rem;
+  color: #8b949e;
+}
+
+.radio-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+@media (min-width: 520px) {
+  .radio-row {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 1rem 1.25rem;
+  }
+}
+
+label.radio {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+label.radio .hint {
+  font-size: 0.75rem;
+  color: #6e7681;
+}
+
+label.checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+  cursor: pointer;
+  margin-bottom: 1rem;
+}
+
+label.checkbox input {
+  width: 1rem;
+  height: 1rem;
+  accent-color: #238636;
 }
 
 label.file {

@@ -1,6 +1,9 @@
 # Dependencies
 node_modules
 
+# Copied from node_modules for same-origin MediaPipe assets
+public/selfie_segmentation
+
 # Build
 dist
 dist-ssr
