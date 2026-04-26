@@ -99,7 +99,7 @@ async function getSegmenter(pipeline: PeoplePipeline, quality: PeopleQuality) {
       SupportedModels.MediaPipeSelfieSegmentation,
       {
         runtime: "mediapipe",
-        solutionPath: `${window.location.origin}/selfie_segmentation/`,
+        solutionPath: `${window.location.origin}${import.meta.env.BASE_URL}selfie_segmentation/`,
         modelType: "general",
       },
     );

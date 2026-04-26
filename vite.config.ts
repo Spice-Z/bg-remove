@@ -5,7 +5,21 @@ const isolationHeaders = {
   "Cross-Origin-Embedder-Policy": "require-corp",
 } as const;
 
+/**
+ * When built in GitHub Actions, `GITHUB_REPOSITORY` is set → site is served at
+ * `https://<user>.github.io/<repo>/` and asset URLs must be prefixed.
+ */
+function pagesBasePath(): string {
+  const r = process.env.GITHUB_REPOSITORY;
+  if (r) {
+    const name = r.split("/")[1];
+    if (name) return `/${name}/`;
+  }
+  return "/";
+}
+
 export default defineConfig({
+  base: pagesBasePath(),
   build: {
     rollupOptions: {
       input: {
