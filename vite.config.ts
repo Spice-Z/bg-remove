@@ -11,6 +11,7 @@ export default defineConfig({
       input: {
         main: "index.html",
         grayscale: "grayscale.html",
+        "people-outline": "people-outline.html",
       },
     },
   },

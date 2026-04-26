@@ -23,6 +23,11 @@ app.innerHTML = `
         <label class="radio"><input type="radio" name="peoplePipe" value="bodypix" checked /> BodyPix <span class="hint">multiple people</span></label>
         <label class="radio"><input type="radio" name="peoplePipe" value="selfie" /> Selfie <span class="hint">faster, one prominent person</span></label>
       </div>
+      <div class="radio-row">
+        <label class="radio"><input type="radio" name="peopleQuality" value="fast" /> Fast <span class="hint">BodyPix only</span></label>
+        <label class="radio"><input type="radio" name="peopleQuality" value="balanced" checked /> Balanced</label>
+        <label class="radio"><input type="radio" name="peopleQuality" value="best" /> Best <span class="hint">ResNet50, slowest</span></label>
+      </div>
     </fieldset>
     <fieldset class="options" id="imglyOpts">
       <legend>Foreground quality (imgly)</legend>
@@ -114,6 +119,15 @@ function peoplePipeline(): "bodypix" | "selfie" {
   return el?.value === "selfie" ? "selfie" : "bodypix";
 }
 
+function peopleQuality(): "fast" | "balanced" | "best" {
+  const el = document.querySelector<HTMLInputElement>(
+    'input[name="peopleQuality"]:checked',
+  );
+  const v = el?.value;
+  if (v === "fast" || v === "best" || v === "balanced") return v;
+  return "balanced";
+}
+
 function syncKeepUi(): void {
   const people = keepMode() === "people";
   peopleOpts.classList.toggle("hidden", !people);
@@ -193,6 +207,7 @@ runBtn.addEventListener("click", async () => {
         selectedFile,
         peoplePipeline(),
         (msg) => setProgress(true, msg, 50),
+        { quality: peopleQuality() },
       );
     } else {
       const config = buildConfig();
