@@ -2,6 +2,7 @@ import {
   renderOutlineFromSourceAlpha,
   renderPeopleWithOutline,
   type PeopleOutlineColor,
+  type PeopleOutlineEffect,
   type PeopleOutlineOptions,
 } from "./peopleOnly";
 import { siteNav } from "./siteNav";
@@ -29,6 +30,10 @@ app.innerHTML = `
     </fieldset>
     <fieldset class="options">
       <legend>Outline</legend>
+      <div class="radio-row">
+        <label class="radio"><input type="radio" name="outlineEffect" value="stroke" checked /> Crisp stroke</label>
+        <label class="radio"><input type="radio" name="outlineEffect" value="softShadow" /> Blur / soft shadow <span class="hint">fuzzy halo, not a hard line</span></label>
+      </div>
       <div class="radio-row outline-controls">
         <label class="range-inline">Width
           <input type="range" id="outlineWidth" min="1" max="32" value="4" />
@@ -44,6 +49,10 @@ app.innerHTML = `
         </label>
         <label class="range-inline">Color
           <input type="color" id="outlineColor" value="#ffffff" />
+        </label>
+        <label class="range-inline" id="shadowBlurWrap" hidden>Shadow blur
+          <input type="range" id="shadowBlur" min="1" max="32" value="10" />
+          <span id="shadowBlurValue" class="mono">10</span> px
         </label>
         <label class="checkbox tight"><input type="checkbox" id="transparentBg" /> Transparent background (only person + outline)</label>
       </div>
@@ -97,6 +106,9 @@ const outlineRoundnessValue = document.querySelector<HTMLSpanElement>(
   "#outlineRoundnessValue",
 )!;
 const outlineColorInput = document.querySelector<HTMLInputElement>("#outlineColor")!;
+const shadowBlurWrap = document.querySelector<HTMLLabelElement>("#shadowBlurWrap")!;
+const shadowBlurInput = document.querySelector<HTMLInputElement>("#shadowBlur")!;
+const shadowBlurValue = document.querySelector<HTMLSpanElement>("#shadowBlurValue")!;
 const transparentBgInput = document.querySelector<HTMLInputElement>("#transparentBg")!;
 
 outlineWidthInput.addEventListener("input", () => {
@@ -119,8 +131,18 @@ outlinePositionInput.addEventListener("input", () => {
 outlineRoundnessInput.addEventListener("input", () => {
   outlineRoundnessValue.textContent = outlineRoundnessInput.value;
 });
+for (const el of document.querySelectorAll<HTMLInputElement>(
+  'input[name="outlineEffect"]',
+)) {
+  el.addEventListener("change", syncShadowControls);
+}
+shadowBlurInput.addEventListener("input", () => {
+  shadowBlurValue.textContent = shadowBlurInput.value;
+});
 outlinePositionInput.dispatchEvent(new Event("input"));
 outlineRoundnessInput.dispatchEvent(new Event("input"));
+syncShadowControls();
+shadowBlurValue.textContent = shadowBlurInput.value;
 
 let selectedFile: File | null = null;
 let resultBlob: Blob | null = null;
@@ -161,6 +183,17 @@ function peopleQuality(): "fast" | "balanced" | "best" {
   const v = el?.value;
   if (v === "fast" || v === "best" || v === "balanced") return v;
   return "balanced";
+}
+
+function outlineEffect(): PeopleOutlineEffect {
+  const el = document.querySelector<HTMLInputElement>(
+    'input[name="outlineEffect"]:checked',
+  );
+  return el?.value === "softShadow" ? "softShadow" : "stroke";
+}
+
+function syncShadowControls() {
+  shadowBlurWrap.hidden = outlineEffect() !== "softShadow";
 }
 
 function colorFromPicker(hex: string): PeopleOutlineColor {
@@ -218,10 +251,13 @@ runBtn.addEventListener("click", async () => {
     const w = Math.max(1, Math.min(32, Number(outlineWidthInput.value) || 4));
     const outlineColor = colorFromPicker(outlineColorInput.value);
     const transparentBackground = transparentBgInput.checked;
+    const effect = outlineEffect();
     const options: PeopleOutlineOptions = {
       outlineWidth: w,
       outlineColor,
       transparentBackground,
+      outlineEffect: effect,
+      shadowBlur: Math.max(1, Math.min(48, Number(shadowBlurInput.value) || 10)),
       outlinePosition: Math.max(
         -1,
         Math.min(1, (Number(outlinePositionInput.value) || 100) / 100),

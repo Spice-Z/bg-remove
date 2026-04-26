@@ -169,6 +169,7 @@ function applyBinaryAlphaMask(
 }
 
 export type PeopleOutlineColor = { r: number; g: number; b: number; a: number };
+export type PeopleOutlineEffect = "stroke" | "softShadow";
 export type PeopleOutlineOptions = {
   outlineWidth: number;
   outlineColor: PeopleOutlineColor;
@@ -176,6 +177,10 @@ export type PeopleOutlineOptions = {
   outlinePosition?: number;
   outlineRoundness?: number;
   peopleQuality?: PeopleQuality;
+  /** Crisp stroke vs blurred “drop shadow” style halo */
+  outlineEffect?: PeopleOutlineEffect;
+  /** Blur radius in px when `outlineEffect` is `softShadow` (1–48) */
+  shadowBlur?: number;
 };
 
 function mergeBinaryMasks(masks: ImageData[], w: number, h: number): ImageData {
@@ -315,6 +320,278 @@ function growOrShrinkMask(
   return out;
 }
 
+/** Outer dilate step count; ring can extend this many pixels past the subject edge. */
+function outlineOuterDilateSteps(
+  outlineWidth: number,
+  outlinePosition: number,
+): { thickness: number; outerSteps: number; innerSteps: number } {
+  const thickness = Math.max(1, Math.min(64, Math.round(outlineWidth)));
+  const position = Math.max(-1, Math.min(1, outlinePosition));
+  const outerSteps = Math.max(
+    0,
+    Math.min(thickness, Math.round(thickness * ((position + 1) / 2))),
+  );
+  const innerSteps = thickness - outerSteps;
+  return { thickness, outerSteps, innerSteps };
+}
+
+/** Pixels to pad: outer stroke extent plus extra margin for soft-shadow blur. */
+function outlineRenderPadding(options: PeopleOutlineOptions): number {
+  const { outerSteps } = outlineOuterDilateSteps(
+    options.outlineWidth,
+    options.outlinePosition ?? 1,
+  );
+  if ((options.outlineEffect ?? "stroke") !== "softShadow") {
+    return outerSteps;
+  }
+  const blur = Math.max(1, Math.min(48, Math.round(options.shadowBlur ?? 10)));
+  return outerSteps + blur + 4;
+}
+
+function copyImageData(src: ImageData): ImageData {
+  const c = new ImageData(src.width, src.height);
+  c.data.set(src.data);
+  return c;
+}
+
+function boxBlurH(
+  src: Float32Array,
+  dst: Float32Array,
+  w: number,
+  h: number,
+  r: number,
+): void {
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    let li = 0;
+    let ri = 0;
+    let s0 = 0;
+    let s1 = 0;
+    let s2 = 0;
+    let s3 = 0;
+    for (let i = 0; i < w; i++) {
+      const maxR = i + r + 1;
+      while (ri < maxR && ri < w) {
+        const p = (row + ri) * 4;
+        s0 += src[p];
+        s1 += src[p + 1];
+        s2 += src[p + 2];
+        s3 += src[p + 3];
+        ri++;
+      }
+      const minL = i - r;
+      while (li < minL) {
+        const p = (row + li) * 4;
+        s0 -= src[p];
+        s1 -= src[p + 1];
+        s2 -= src[p + 2];
+        s3 -= src[p + 3];
+        li++;
+      }
+      const c = ri - li;
+      const o = (row + i) * 4;
+      if (c > 0) {
+        dst[o] = s0 / c;
+        dst[o + 1] = s1 / c;
+        dst[o + 2] = s2 / c;
+        dst[o + 3] = s3 / c;
+      } else {
+        dst[o] = 0;
+        dst[o + 1] = 0;
+        dst[o + 2] = 0;
+        dst[o + 3] = 0;
+      }
+    }
+  }
+}
+
+function boxBlurV(
+  src: Float32Array,
+  dst: Float32Array,
+  w: number,
+  h: number,
+  r: number,
+): void {
+  for (let x = 0; x < w; x++) {
+    let li = 0;
+    let ri = 0;
+    let s0 = 0;
+    let s1 = 0;
+    let s2 = 0;
+    let s3 = 0;
+    for (let i = 0; i < h; i++) {
+      const maxB = i + r + 1;
+      while (ri < maxB && ri < h) {
+        const p = (ri * w + x) * 4;
+        s0 += src[p];
+        s1 += src[p + 1];
+        s2 += src[p + 2];
+        s3 += src[p + 3];
+        ri++;
+      }
+      const minT = i - r;
+      while (li < minT) {
+        const p = (li * w + x) * 4;
+        s0 -= src[p];
+        s1 -= src[p + 1];
+        s2 -= src[p + 2];
+        s3 -= src[p + 3];
+        li++;
+      }
+      const c = ri - li;
+      const o = (i * w + x) * 4;
+      if (c > 0) {
+        dst[o] = s0 / c;
+        dst[o + 1] = s1 / c;
+        dst[o + 2] = s2 / c;
+        dst[o + 3] = s3 / c;
+      } else {
+        dst[o] = 0;
+        dst[o + 1] = 0;
+        dst[o + 2] = 0;
+        dst[o + 3] = 0;
+      }
+    }
+  }
+}
+
+/** Box blur in premultiplied space; 2 passes for a softer falloff. */
+function blurRingLayerPM(src: ImageData, r: number): ImageData {
+  if (r <= 0) return copyImageData(src);
+  const w = src.width;
+  const h = src.height;
+  const n = w * h;
+  const a = new Float32Array(n * 4);
+  const s = src.data;
+  for (let i = 0, p = 0; i < n; i++, p += 4) {
+    const al = s[p + 3] / 255;
+    a[i * 4] = (s[p] * al) / 255;
+    a[i * 4 + 1] = (s[p + 1] * al) / 255;
+    a[i * 4 + 2] = (s[p + 2] * al) / 255;
+    a[i * 4 + 3] = al;
+  }
+  const t = new Float32Array(n * 4);
+  boxBlurH(a, t, w, h, r);
+  boxBlurV(t, a, w, h, r);
+  const out = new ImageData(w, h);
+  const o = out.data;
+  for (let i = 0, p = 0; i < n; i++, p += 4) {
+    const al = a[i * 4 + 3];
+    if (al < 1e-4) {
+      o[p] = 0;
+      o[p + 1] = 0;
+      o[p + 2] = 0;
+      o[p + 3] = 0;
+    } else {
+      o[p + 3] = Math.min(255, Math.round(al * 255));
+      o[p] = Math.min(255, Math.round((a[i * 4] / al) * 255));
+      o[p + 1] = Math.min(255, Math.round((a[i * 4 + 1] / al) * 255));
+      o[p + 2] = Math.min(255, Math.round((a[i * 4 + 2] / al) * 255));
+    }
+  }
+  return out;
+}
+
+/**
+ * Composites a blurred ring (shadow) under the subject; outside the mask, shadow over background.
+ */
+function compositePeopleSoftShadow(
+  sourceRgba: ImageData,
+  mask: ImageData,
+  ring: Uint8Array,
+  w: number,
+  h: number,
+  color: PeopleOutlineColor,
+  transparentBackground: boolean,
+  shadowBlur: number,
+): ImageData {
+  const ringImg = new ImageData(w, h);
+  const rd = ringImg.data;
+  for (let i = 0, p = 0; i < w * h; i++, p += 4) {
+    if (ring[i]) {
+      rd[p] = color.r;
+      rd[p + 1] = color.g;
+      rd[p + 2] = color.b;
+      rd[p + 3] = color.a;
+    }
+  }
+  const rBlur = Math.max(0, Math.min(48, Math.round(shadowBlur)));
+  const blurred = blurRingLayerPM(ringImg, rBlur);
+  const out = new ImageData(w, h);
+  const s = sourceRgba.data;
+  const m = mask.data;
+  const b = blurred.data;
+  const o = out.data;
+  for (let i = 0, p = 0; i < w * h; i++, p += 4) {
+    const inside = m[p + 3] > 127;
+    if (inside) {
+      o[p] = s[p];
+      o[p + 1] = s[p + 1];
+      o[p + 2] = s[p + 2];
+      o[p + 3] = s[p + 3];
+    } else {
+      const br = transparentBackground ? 0 : s[p];
+      const bgG = transparentBackground ? 0 : s[p + 1];
+      const bb = transparentBackground ? 0 : s[p + 2];
+      const baa = transparentBackground ? 0 : s[p + 3];
+      const sr = b[p];
+      const sg = b[p + 1];
+      const sb = b[p + 2];
+      const sa = b[p + 3];
+      const sra = (sr * sa) / 255;
+      const sga = (sg * sa) / 255;
+      const sba = (sb * sa) / 255;
+      const saa = sa / 255;
+      const bra = (br * baa) / 255;
+      const bga = (bgG * baa) / 255;
+      const bba2 = (bb * baa) / 255;
+      const baaF = baa / 255;
+      const oa = saa + baaF * (1 - saa);
+      if (oa < 1e-5) {
+        o[p] = 0;
+        o[p + 1] = 0;
+        o[p + 2] = 0;
+        o[p + 3] = 0;
+      } else {
+        const ora = sra + bra * (1 - saa);
+        const oga = sga + bga * (1 - saa);
+        const oba = sba + bba2 * (1 - saa);
+        o[p + 3] = Math.min(255, Math.round(oa * 255));
+        o[p] = Math.min(255, Math.round(ora / oa * 255));
+        o[p + 1] = Math.min(255, Math.round(oga / oa * 255));
+        o[p + 2] = Math.min(255, Math.round(oba / oa * 255));
+      }
+    }
+  }
+  return out;
+}
+
+function padImageData(
+  data: ImageData,
+  pad: number,
+): ImageData {
+  if (pad <= 0) return data;
+  const w = data.width;
+  const h = data.height;
+  const nw = w + 2 * pad;
+  const nh = h + 2 * pad;
+  const out = new ImageData(nw, nh);
+  out.data.fill(0);
+  const src = data.data;
+  const dst = out.data;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const si = (y * w + x) * 4;
+      const di = ((y + pad) * nw + (x + pad)) * 4;
+      dst[di] = src[si];
+      dst[di + 1] = src[si + 1];
+      dst[di + 2] = src[si + 2];
+      dst[di + 3] = src[si + 3];
+    }
+  }
+  return out;
+}
+
 function buildOutlineRing(
   person: Uint8Array,
   w: number,
@@ -323,11 +600,11 @@ function buildOutlineRing(
   outlinePosition: number,
   outlineRoundness: number,
 ): Uint8Array {
-  const width = Math.max(1, Math.min(64, Math.round(outlineWidth)));
-  const position = Math.max(-1, Math.min(1, outlinePosition));
+  const { outerSteps, innerSteps } = outlineOuterDilateSteps(
+    outlineWidth,
+    outlinePosition,
+  );
   const roundness = Math.max(0, Math.min(1, outlineRoundness));
-  const outerSteps = Math.max(0, Math.min(width, Math.round(width * ((position + 1) / 2))));
-  const innerSteps = width - outerSteps;
   const dilated = growOrShrinkMask(person, w, h, outerSteps, "dilate", roundness);
   const eroded = growOrShrinkMask(person, w, h, innerSteps, "erode", roundness);
   const ring = new Uint8Array(w * h);
@@ -351,9 +628,19 @@ function renderOutlineImageDataFromMask(
   mask: ImageData,
   options: PeopleOutlineOptions,
 ): ImageData {
-  const w = sourceRgba.width;
-  const h = sourceRgba.height;
-  const person = maskToPersonBits(mask, w, h);
+  const w0 = sourceRgba.width;
+  const h0 = sourceRgba.height;
+  let src = sourceRgba;
+  let m =
+    mask.width === w0 && mask.height === h0 ? mask : alignMaskToImageSize(mask, w0, h0);
+  const pad = outlineRenderPadding(options);
+  if (pad > 0) {
+    src = padImageData(src, pad);
+    m = padImageData(m, pad);
+  }
+  const w = src.width;
+  const h = src.height;
+  const person = maskToPersonBits(m, w, h);
   const ring = buildOutlineRing(
     person,
     w,
@@ -362,9 +649,21 @@ function renderOutlineImageDataFromMask(
     options.outlinePosition ?? 1,
     options.outlineRoundness ?? 0.6,
   );
+  if ((options.outlineEffect ?? "stroke") === "softShadow") {
+    return compositePeopleSoftShadow(
+      src,
+      m,
+      ring,
+      w,
+      h,
+      options.outlineColor,
+      options.transparentBackground,
+      options.shadowBlur ?? 10,
+    );
+  }
   return compositePeopleOutline(
-    sourceRgba,
-    mask,
+    src,
+    m,
     ring,
     w,
     h,
