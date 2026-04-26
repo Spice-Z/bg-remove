@@ -2,6 +2,7 @@
   "name": "bg-remove",
   "private": true,
   "version": "0.0.1",
+  "homepage": "https://spice-z.github.io/bg-remove/",
   "type": "module",
   "scripts": {
     "dev": "vite",
